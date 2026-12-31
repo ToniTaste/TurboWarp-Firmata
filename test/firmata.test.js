@@ -16,7 +16,7 @@ function sample(board, a=0, b=0, gesture=5){
   return df(10,...payload);
 }
 function create(board){
-  const writes=[],hats=[],refreshes=[];let extension,controller,closed=false;
+  const writes=[],hats=[],refreshes=[];let extension,controller,closed=false,enabled=false,lightEnabled=false,reportRequests=0;
   const port={
     async open(options){assert.equal(options.baudRate,57600);
       this.readable=new ReadableStream({start(c){controller=c;}});
@@ -31,9 +31,25 @@ function create(board){
           controller.enqueue(Uint8Array.from(f(108,...caps)));
         }
         if(arr.join()==="240,105,247")controller.enqueue(Uint8Array.from(f(106,...(board==="calliope"?[127,1,2,127]:[0,1,2,3]))));
+        if(arr.join()==="255"){
+          enabled=board==="calliope";lightEnabled=false;
+          if(board!=="calliope")controller.enqueue(Uint8Array.from(df(42)));
+        }
+        if(arr.join()==="240,13,42,247"){
+          reportRequests++;
+          // Simulate mini 3 requesting the enable a second time after the
+          // initial attempt, matching captured request frames.
+          if(board!=="calliopemini3"||reportRequests>=2)enabled=true;
+          if(enabled&&lightEnabled)controller.enqueue(Uint8Array.from(sample(board)));
+        }
+        if(arr.join()==="240,13,32,2,1,247"){
+          lightEnabled=true;
+          if(enabled)controller.enqueue(Uint8Array.from(sample(board)));
+          else setTimeout(()=>{if(!closed)controller.enqueue(Uint8Array.from(df(42)));},100);
+        }
         if(arr.join()==="193,1")controller.enqueue(Uint8Array.from([225,0,4]));
         if(arr.join()==="208,1")controller.enqueue(Uint8Array.from([144,2,0]));
-        if(arr.slice(0,4).join()==="240,13,9,1")controller.enqueue(Uint8Array.from(df(9,1)));
+        if(board!=="calliopemini3"&&arr.slice(0,4).join()==="240,13,9,1")controller.enqueue(Uint8Array.from(df(9,1)));
       }});
     },
     async close(){closed=true;}
@@ -58,7 +74,11 @@ async function run(board){
   assert.equal(e.version,"0.7");assert.equal(e.protocol,"2.6");
   assert(writes.some(a=>a.join()==="240,107,247"));
   assert(writes.some(a=>a.join()==="240,105,247"));
-  feed(sample(board));await wait(20);
+  // No manual sensor injection: the simulated firmware releases its first
+  // packet only upon the correct startup exchange.
+  assert(e.hasData(),board+": sensor handshake failed");
+  if(board==="calliopemini3")assert(writes.filter(a=>a.join()===df(42).join()).length>=2);
+  if(board==="microbit")assert(writes.some(a=>a.join()===df(42).join()));
   assert(e.hasData());assert.equal(e.temperature(),22);assert.equal(e.brightness(),100);
   assert.equal(e.rotation({ANGLE:"roll"}),0);assert.equal(e.rotation({ANGLE:"pitch"}),0);
   assert.equal(e.acceleration({AXIS:"z"}),-1024);
@@ -100,6 +120,12 @@ async function run(board){
   await e.playTone({PIN:"P1",HZ:440,MS:20});
   assert(writes.some(a=>a.join()===df(9,1,1,56,3,16).join()));assert.deepEqual(writes.at(-1),df(9,3,120,0));
   await e.playNote({PIN:"P2",NOTE:440,BEAT:"0.0625"});assert.deepEqual(writes.at(-1),df(9,1,2,56,3,16));
+  const selectedPin=board==="calliope"?4:board==="calliopemini3"?100:0;
+  assert.equal(e.getInfo().menus.tonePins.items[0].value,"auto");
+  await e.playTone({PIN:"auto",HZ:440,MS:20});
+  assert(writes.some(a=>a.join()===df(9,1,selectedPin,56,3,16).join()));
+  await e.playNote({PIN:"auto",NOTE:440,BEAT:"0.0625"});
+  assert.deepEqual(writes.at(-1),df(9,1,selectedPin,56,3,16));
   await e.disconnect();assert(closed());assert.equal(e.isConnected(),false);
   assert.equal(e.acceleration({AXIS:"x"}),"");assert.equal(e.buttonPressed({BUTTON:"A"}),false);
   console.log("PASS",board,"handshake, sensors, event edges, LEDs, pin modes, radio, tones, palette, disconnect");
