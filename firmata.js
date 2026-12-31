@@ -1,7 +1,7 @@
 // Name: Mikrocontroller / Firmata
 // ID: tonifirmata
 // Description: Connect micro:bit and Calliope mini to TurboWarp via USB.
-// Version: 0.2.0
+// Version: 0.2.1
 // Standalone, independently implemented client for the observed Firmata protocol.
 (function (Scratch) {
   "use strict";
@@ -147,8 +147,8 @@
           output("writeDigital","Setze [PIN] digital auf [STATE]",{PIN:arg("outputPins","P1"),STATE:arg("levels","1")}),
           output("writeAnalog","Setze [PIN] analog auf [VALUE]",{PIN:arg("pwmPins","P1"),VALUE:num(512)}),
           "---",
-          output("playTone","Spiele am Pin [PIN] Ton [HZ] Hz für [MS] ms",{PIN:arg("pwmPins","P1"),HZ:num(440),MS:num(500)}),
-          output("playNote","Spiele am Pin [PIN] Note [NOTE] für [BEAT] Schläge",{PIN:arg("pwmPins","P1"),NOTE:arg("notes","440"),BEAT:arg("beats","1")}),
+          output("playTone","Spiele Ton [HZ] Hz für [MS] ms über [PIN]",{PIN:arg("tonePins","auto"),HZ:num(440),MS:num(500)}),
+          output("playNote","Spiele Note [NOTE] für [BEAT] Schläge über [PIN]",{PIN:arg("tonePins","auto"),NOTE:arg("notes","440"),BEAT:arg("beats","1")}),
           output("setTempo","Setze Tempo auf [BPM] Schläge/min",{BPM:num(120)}),
           "---",
           output("radioEnable","Schalte Funk [STATE]",{STATE:arg("onoff","1")}),
@@ -166,6 +166,7 @@
           onoff:menu([{text:"ein",value:"1"},{text:"aus",value:"0"}]),
           leds:menu(this.board==="calliope"?[{text:"alle",value:"all"}]:[{text:"alle",value:"all"},{text:"1",value:"1"},{text:"2",value:"2"},{text:"3",value:"3"}]),
           analogPins:menu(this._pinMenu(2)),inputPins:menu(this._pinMenu(0)),outputPins:menu(this._pinMenu(1)),pwmPins:menu(this._pinMenu(3)),
+          tonePins:menu(this._toneMenu()),
           levels:menu([{text:"HIGH (1)",value:"1"},{text:"LOW (0)",value:"0"}]),
           notes:menu(noteMenu),beats:menu(beatValues.map(([n])=>String(n)))
         }
@@ -182,6 +183,20 @@
       const s=this.session;
       const supported=s?.capabilities?.length?pins.filter(p=>s.capabilities[p]?.[mode]!==undefined&&(mode!==2||s.mapping[p]<16)):pins;
       return supported.length?supported.map(p=>"P"+p):[{text:"nicht verfügbar",value:"none"}];
+    }
+    _toneMenu(){
+      const pins=this._pinMenu(3);
+      if(this.board==="microbit")return [{text:"P0 (Standard)",value:"auto"},...pins];
+      return [{text:this.board?"Lautsprecher":"Lautsprecher / P0",value:"auto"},...pins];
+    }
+    _soundPin(s,label){
+      if(label==="auto"){
+        // These are firmware command selectors, NOT exposed GPIO numbers.
+        if(this.board==="calliope")return 4;
+        if(this.board==="calliopemini3")return 100;
+        return this._pin(s,"P0",3);
+      }
+      return this._pin(s,label,3);
     }
     _active(s) { return this.session===s && !s.closing; }
     async connect() {
@@ -262,7 +277,12 @@
         runtime.startHats(ID+"_whenRadio");
       }
       if(a[1]===0x09&&a[2]===1&&s.soundDone)s.soundDone();
-      if(a[1]===0x2a&&s.ready&&this.board==="microbit")void this._send(s,command(0x2a));
+      if(a[1]===0x2a&&s.ready){
+        // Devices can repeat this request until reporting has been enabled.
+        if(Date.now()-(s.lastReportReply||0)>=80){
+          s.lastReportReply=Date.now();void this._send(s,command(0x2a));
+        }
+      }
       if(a[1]===0x0a&&s.ready&&this.board){
         const next=decodeSensors(a.slice(2),this.board);
         if(next)this._updateValues(next);
@@ -274,14 +294,16 @@
       if(!await this._send(s,[0xff]))return;
       await pause(180);if(!this._active(s))return;
       this.values=null;this.lastSample=0;this.pixels.fill(false);this.colors.fill(0);
-      if(this.board==="microbit")await this._send(s,command(0x2a));
+      // Mark the session ready before enabling reports, so an immediate sensor
+      // packet or renewed report request is not discarded during startup.
+      s.ready=true;s.stage="ready";this.state=devices[this.board]+" verbunden (Firmware "+this.version+")";
+      if(this.board!=="calliope")await this._send(s,command(0x2a));
       await this._send(s,command(0x20,2,1));
       if(!this._active(s))return;
-      s.ready=true;this.state=devices[this.board]+" verbunden (Firmware "+this.version+")";
       this._refresh();
       s.sensorTimeout=setTimeout(async()=>{
         if(!this._active(s)||this.values)return;
-        if(this.board==="microbit")await this._send(s,command(0x2a));
+        await this._send(s,command(0x2a));
         await this._send(s,command(0x20,2,1));
         if(this._active(s)&&!this.values)this.state="Firmware erkannt – warte auf Sensorwerte";
       },1800);
@@ -408,19 +430,19 @@
       s.soundDone=done;
       try{
         if(await this._send(s,command(9,1,p,...split7(clamp(hz,31,8000)),beat[1]))){
-          let timer;try{await Promise.race([ack,new Promise(resolve=>{timer=setTimeout(resolve,duration+400);})]);}finally{clearTimeout(timer);}
+          let timer;try{await Promise.race([ack,new Promise(resolve=>{timer=setTimeout(resolve,duration+(this.board==="calliopemini3"?60:400));})]);}finally{clearTimeout(timer);}
           if(this._active(s))await pause(Math.max(0,duration-(Date.now()-started)));
         }
       }finally{if(s.soundDone===done)s.soundDone=null;}
     }
     playNote({PIN,NOTE,BEAT}){return this._soundOp(async s=>{
-      const p=this._pin(s,PIN,3);if(p<0)return;
+      const p=this._soundPin(s,PIN);if(p<0)return;
       const beat=beatValues.reduce((a,b)=>Math.abs(b[0]-Number(BEAT))<Math.abs(a[0]-Number(BEAT))?b:a,[1,1]);
       await this._send(s,command(9,3,...split7(s.tempo)));
       await this._tone(s,p,NOTE,beat,s.tempo);
     });}
     playTone({PIN,HZ,MS}){return this._soundOp(async s=>{
-      const p=this._pin(s,PIN,3);if(p<0)return;
+      const p=this._soundPin(s,PIN);if(p<0)return;
       const ms=clamp(MS,20,10000);
       const candidates=beatValues.map(beat=>{const bpm=clamp(60000*beat[0]/ms,20,300);return {beat,bpm,error:Math.abs(60000*beat[0]/bpm-ms)};});
       const best=candidates.reduce((a,b)=>b.error<a.error?b:a);
