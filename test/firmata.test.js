@@ -16,7 +16,7 @@ function sample(board, a=0, b=0, gesture=5){
   return df(10,...payload);
 }
 function create(board){
-  const writes=[],hats=[];let extension,controller,closed=false;
+  const writes=[],hats=[],refreshes=[];let extension,controller,closed=false;
   const port={
     async open(options){assert.equal(options.baudRate,57600);
       this.readable=new ReadableStream({start(c){controller=c;}});
@@ -26,8 +26,14 @@ function create(board){
         if(arr.join()==="240,121,247"){
           const reply=firmware(board);controller.enqueue(Uint8Array.from(reply.slice(0,5)));controller.enqueue(Uint8Array.from(reply.slice(5)));
         }
-        if(arr.join()==="240,107,247")controller.enqueue(Uint8Array.from(f(108,127)));
-        if(arr.join()==="240,105,247")controller.enqueue(Uint8Array.from(f(106,127)));
+        if(arr.join()==="240,107,247"){
+          const caps=Array.from({length:4},(_,i)=>[0,1,1,1,...(board==="calliope"&&(i===0||i===3)?[]:[2,10]),3,10,127]).flat();
+          controller.enqueue(Uint8Array.from(f(108,...caps)));
+        }
+        if(arr.join()==="240,105,247")controller.enqueue(Uint8Array.from(f(106,...(board==="calliope"?[127,1,2,127]:[0,1,2,3]))));
+        if(arr.join()==="193,1")controller.enqueue(Uint8Array.from([225,0,4]));
+        if(arr.join()==="208,1")controller.enqueue(Uint8Array.from([144,2,0]));
+        if(arr.slice(0,4).join()==="240,13,9,1")controller.enqueue(Uint8Array.from(df(9,1)));
       }});
     },
     async close(){closed=true;}
@@ -35,14 +41,14 @@ function create(board){
   const serial={requestPort:async()=>port,addEventListener(){},removeEventListener(){}};
   const runtime=new EventEmitter();
   runtime.startHats=(opcode,fields)=>hats.push([opcode,{...fields}]);
-  const Scratch={extensions:{unsandboxed:true,register:x=>{extension=x;}},vm:{runtime},
+  const Scratch={extensions:{unsandboxed:true,register:x=>{extension=x;}},vm:{runtime,extensionManager:{refreshBlocks:id=>refreshes.push(id)}},
     BlockType:Object.fromEntries(["BUTTON","EVENT","REPORTER","BOOLEAN","COMMAND"].map(x=>[x,x])),
     ArgumentType:{STRING:"string",NUMBER:"number",COLOR:"color"}};
-  vm.runInNewContext(source,{Scratch,navigator:{serial},console,setTimeout,clearTimeout,Uint8Array});
-  return {e:extension,writes,hats,closed:()=>closed,feed:bytes=>controller.enqueue(Uint8Array.from(bytes))};
+  vm.runInNewContext(source,{Scratch,navigator:{serial},console,setTimeout,clearTimeout,Uint8Array,TextEncoder,TextDecoder});
+  return {e:extension,writes,hats,refreshes,closed:()=>closed,feed:bytes=>controller.enqueue(Uint8Array.from(bytes))};
 }
 async function run(board){
-  const {e,writes,hats,feed,closed}=create(board);
+  const {e,writes,hats,feed,closed,refreshes}=create(board);
   let info=e.getInfo();
   assert.equal(info.id,"tonifirmata");
   assert(info.blocks.some(b=>b.func==="connect"));
@@ -72,8 +78,30 @@ async function run(board){
     await e.setColor({LED:"1",COLOR:"#0000ff"});assert.deepEqual(writes.at(-1),df(51,1,127,1,0,0,0,0,0,0,0,0,0,0));
     await e.setColor({LED:"2",COLOR:"#00ff00"});assert.deepEqual(writes.at(-1),df(51,1,127,1,0,0,0,126,3,0,0,0,0,0));
   }
+  assert(refreshes.includes("tonifirmata"));
+  assert.equal(Boolean(e.getInfo().blocks.find(b=>b.opcode==="setColor").hideFromPalette),board==="microbit");
+  assert.equal(e.getInfo().menus.analogPins.items.includes("P0"),board!=="calliope");
+  assert.equal(await e.readAnalog({PIN:"P1"}),512);
+  assert(writes.some(a=>a.join()==="244,1,2"));
+  assert.equal(await e.readDigital({PIN:"P1"}),true);
+  assert(writes.some(a=>a.join()==="193,0"));
+  await Promise.all([e.writeDigital({PIN:"P1",STATE:"1"}),e.writeDigital({PIN:"P2",STATE:"1"})]);
+  assert.deepEqual(writes.at(-1),[144,6,0]);
+  await e.writeDigital({PIN:"P1",STATE:"0"});assert.deepEqual(writes.at(-1),[144,4,0]);
+  await e.writeAnalog({PIN:"P1",VALUE:512});assert.deepEqual(writes.at(-1),[225,0,4]);
+  const count=writes.length;
+  if(board==="calliope"){assert.equal(await e.readAnalog({PIN:"P0"}),"");assert.equal(writes.length,count);}
+  await e.radioEnable({STATE:"1"});assert.deepEqual(writes.at(-1),df(16,0,1));
+  await e.radioChannel({CHANNEL:7});assert.deepEqual(writes.at(-1),df(16,1,7));
+  await e.radioSend({MESSAGE:"ä"});assert.deepEqual(writes.at(-1),df(16,2,67,1,36,1));
+  feed(df(16,67,1,36,1));await wait(5);
+  assert.equal(e.radioMessage(),"ä");assert(hats.some(h=>h[0]==="tonifirmata_whenRadio"));
+  await e.setTempo({BPM:120});assert.deepEqual(writes.at(-1),df(9,3,120,0));
+  await e.playTone({PIN:"P1",HZ:440,MS:20});
+  assert(writes.some(a=>a.join()===df(9,1,1,56,3,16).join()));assert.deepEqual(writes.at(-1),df(9,3,120,0));
+  await e.playNote({PIN:"P2",NOTE:440,BEAT:"0.0625"});assert.deepEqual(writes.at(-1),df(9,1,2,56,3,16));
   await e.disconnect();assert(closed());assert.equal(e.isConnected(),false);
   assert.equal(e.acceleration({AXIS:"x"}),"");assert.equal(e.buttonPressed({BUTTON:"A"}),false);
-  console.log("PASS",board,"handshake, split packets, sensors, event edges, LEDs, disconnect");
+  console.log("PASS",board,"handshake, sensors, event edges, LEDs, pin modes, radio, tones, palette, disconnect");
 }
 (async()=>{for(const board of ["microbit","calliope","calliopemini3"])await run(board);})().catch(err=>{console.error(err);process.exitCode=1;});
