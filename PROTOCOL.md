@@ -1,6 +1,6 @@
 # Firmata protocol notes
 
-Observed with Mind+ 1.8.1 firmware and a separately tested browser client. This is a working subset, not a complete firmware specification. USB sensor reception in the TurboWarp web editor was confirmed by the user with Calliope mini 2 on version 0.1.0. New commands in version 0.2.0 are provisional until hardware testing.
+Observed with Mind+ 1.8.1 firmware and a separately tested browser client. This is a working subset, not a complete firmware specification. USB sensor reception in the TurboWarp web editor was confirmed by the user with Calliope mini 2 on version 0.1.0. New commands in version 0.2.x are provisional until hardware testing. User confirmed external tone output on P1 and reported missing sensor packets on Calliope mini 3; 0.2.1 addresses both observations.
 
 ## Transport
 
@@ -13,7 +13,7 @@ USB serial, 57600 baud, 8N1, no flow control. Numeric data in SysEx frames is re
 | Capability query | F0 6B F7 |
 | Analog mapping query | F0 69 F7 |
 | Reset | FF |
-| Enable micro:bit report | F0 0D 2A F7 |
+| Enable sensor report (micro:bit and Calliope mini 3; also answer firmware requests) | F0 0D 2A F7 |
 | Enable lightness reporting | F0 0D 20 02 01 F7 |
 | Sensor packet | F0 0D 0A [payload] F7 |
 | Draw a pixel | F0 0D 05 00 x y state F7 |
@@ -46,9 +46,13 @@ A row of the LED matrix is encoded with bit 4 for the leftmost LED and bit 0 for
 | Radio send | F0 0D 10 02 [UTF-8 bytes encoded as 7-bit pairs] F7 |
 | Radio receive | F0 0D 10 [7-bit pairs] F7 |
 
-Beat codes: 01 = 1 beat, 02 = 1/2, 04 = 1/4, 08 = 1/8, 10 = 1/16, 20 = 2, 40 = 4 (hex). The client approximates requested milliseconds by choosing a beat and BPM, then restores its configured tempo. A sound acknowledgment or bounded timeout completes a command. No speaker-specific internal pin is assumed.
+Beat codes: 01 = 1 beat, 02 = 1/2, 04 = 1/4, 08 = 1/8, 10 = 1/16, 20 = 2, 40 = 4 (hex). The client approximates requested milliseconds by choosing a beat and BPM, then restores its configured tempo. A sound acknowledgment or bounded timeout completes a command. Firmware analysis of the supplied binaries identifies the selector 04 for the Calliope mini 1/2 onboard speaker and 64 (100 decimal) for the Calliope mini 3 onboard speaker. These are sound-command selectors, not physical GPIO numbers. Mini 3 does not transmit the usual note-completion acknowledgment in the inspected handler; a duration-based timeout is used. Physical verification is pending.
 
 Pin modes and analog channels are derived from the capability and mapping responses. The initial scope is the exposed P0–P2/P3 connectors. The diagnostic captures show analog channels 1 and 2, but not 0 or 3, on Calliope mini 1/2. For digital output the client preserves the other output bits within the same port. Each serial session has independent pin-mode, output and sample caches.
+
+## Report startup (0.2.1)
+
+The stored diagnostic capture shows repeated F0 0D 2A F7 messages from Calliope mini 3 while the host had not enabled reporting. The client now explicitly sends the enable frame for both micro:bit and mini 3, responds to repeated requests, and accepts sensor packets immediately after the reset/settling phase, even before the initial report commands have finished. The older Calliope initialization remains compatible.
 
 ## Sensor payload offsets (zero-based)
 
