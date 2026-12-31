@@ -4,7 +4,7 @@ Erweiterung für TurboWarp zur direkten Interaktion mit Calliope/Microbit.
 
 Experimentelle, eigenständige TurboWarp-Erweiterung zur bidirektionalen USB-Kommunikation mit micro:bit und Calliope mini. Ziel ist eine einheitliche Scratch-kompatible Programmierumgebung für den Informatikunterricht, unabhängig von Scratch Link und Bluetooth.
 
-**Status:** Prototyp 0.2.0. Die Version 0.1.0 wurde im TurboWarp-Webeditor mit Calliope mini 2 erfolgreich verbunden; Sensorwerte werden übertragen. Die neuen Pin-, Funk- und Tonfunktionen wurden bisher mit simulierten seriellen Schnittstellen geprüft. Hardwaretests sind erforderlich.
+**Status:** Prototyp 0.2.1. Die Version 0.1.0 wurde im TurboWarp-Webeditor mit Calliope mini 2 erfolgreich verbunden; Sensorwerte werden übertragen. Die Pin-, Funk- und Tonfunktionen wurden mit simulierten seriellen Schnittstellen geprüft. Beim Hardwaretest am Calliope mini 2 wurde die Tonausgabe am externen P1 bestätigt; die Version 0.2.1 bietet nun den integrierten Lautsprecher als Standardausgabe an. Beim mini 3 wurde die Sensorfreischaltung korrigiert. Diese beiden Korrekturen müssen am realen Gerät noch bestätigt werden.
 
 ## Schnellstart
 
@@ -26,7 +26,7 @@ Chrome/Edge müssen direkten Zugriff auf Web Serial erlauben. Die Desktop-Versio
 | Calliope mini 1/2 | `calliope` | Eine Farb-LED, RGBW-Byte-Reihenfolge |
 | Calliope mini 3 | `calliopemini3` | Drei einzeln steuerbare RGB-LEDs |
 
-## Blöcke in Version 0.2.0
+## Blöcke in Version 0.2.1
 
 - Verbindung: USB verbinden/trennen, Verbindungsstatus, Controllername, verbunden?, Sensorwerte verfügbar?
 - Ereignisse: Taste A/B/A+B gedrückt, Geste erkannt, Touch berührt.
@@ -34,7 +34,7 @@ Chrome/Edge müssen direkten Zugriff auf Web Serial erlauben. Die Desktop-Versio
 - LED-Matrix: einzelnes Pixel (Koordinaten 0–4), vollständiges Muster (25 Zeichen 0/1, zeilenweise), Löschen, Helligkeit (0–255), ASCII-Text und Stopp.
 - Farb-LED: beim Calliope mini 1/2 ein Kanal, beim mini 3 LEDs 1–3 bzw. alle.
 - Pins: digital lesen (Wahrheitswert) und schreiben (HIGH/LOW), analog lesen und PWM ausgeben (0–1023). Nur die gemeinsamen äußeren Anschlüsse P0–P2 (micro:bit) bzw. P0–P3 (Calliope) werden angeboten, soweit die Firmware die jeweilige Funktion meldet. Bei Calliope mini 1/2 sind P0 und P3 keine analogen Eingänge. PWM ist keine echte analoge Spannung. Ein Pin sollte nicht gleichzeitig als Touchsensor, Ein- und Ausgang bzw. Tonausgang genutzt werden. Schaltungen nur gemäß den Anschlussgrenzen des jeweiligen Geräts betreiben.
-- Ton: Frequenz in Hz, Dauer in ms (angenähert über Tempo und Schlaglänge), Notenauswahl C3–H5, Schlaglängen und Tempo. Die Auswahl bezeichnet einen PWM-fähigen Pin; ein integrierter Lautsprecher ist noch nicht separat zugeordnet. Beim micro:bit V1 ist ein externer geeigneter Schallwandler erforderlich.
+- Ton: Frequenz in Hz, Dauer in ms (angenähert über Tempo und Schlaglänge), Notenauswahl C3–H5, Schlaglängen und Tempo. Standardausgabe beim Calliope mini 1/2 und 3: integrierter Lautsprecher (firmwareabhängige Auswahl). Alternativ kann ein PWM-fähiger äußerer Pin gewählt werden. Bereits gespeicherte Pin-Auswahlen bleiben unverändert. Beim micro:bit ist derzeit P0 die Standardausgabe; ein geeigneter externer Schallwandler ist insbesondere beim V1 erforderlich.
 - Funk: ein-/ausschalten, Kanal 0–83, Text senden (höchstens 19 UTF-8-Bytes), Ereignis beim Empfang und letzte empfangene Nachricht. Die Grenzen sind konservative Vorgaben für die Erprobung; die tatsächliche Firmware-Unterstützung muss noch geprüft werden. Zwei Geräte müssen auf demselben Kanal funken.
 - Geräteabhängige Auswahl: Nach der Firmware-Erkennung werden die Pin-Menüs angepasst; nicht verfügbare Farb-LED-Blöcke und Magnetfeld-Reporter des micro:bit werden ausgeblendet. Die bisherigen Block-IDs bleiben erhalten. Die Firmware-Kennung unterscheidet micro:bit V1/V2 nicht, deshalb bleiben Logo und Lautstärke vorläufig im Menü.
 - Roll/Pitch werden aus der Beschleunigung berechnet; bei starken Bewegungen oder freiem Fall sind daraus abgeleitete Neigungen unzuverlässig.
@@ -51,12 +51,12 @@ Node.js 18 oder höher:
 node test/firmata.test.js
 ```
 
-Der Test simuliert die seriellen Schnittstellen, Firmware-Erkennung, fragmentierte Nachrichten, Sensorpakete, Ereignisflanken, LED-Matrix, RGB-Kommandos, Pin-Modi, Pin-Werte, Funk, Tonkommandos und Palettenwechsel für die drei Firmware-Familien. Er ersetzt keine Hardware- oder TurboWarp-Integrationstests.
+Der Test simuliert die seriellen Schnittstellen, Firmware-Erkennung, fragmentierte Nachrichten, Sensorpakete, Ereignisflanken, LED-Matrix, RGB-Kommandos, Pin-Modi, Pin-Werte, Funk, Tonkommandos einschließlich unterschiedlicher Lautsprecherkennungen und Palettenwechsel für die drei Firmware-Familien. Das Modell des Calliope mini 3 sendet seine erste Sensorprobe erst nach Freischaltung per 0x2A, inklusive einer erneuten Freischaltanforderung. Es simuliert außerdem die fehlende Tonbestätigung. Der Test ersetzt keine Hardware- oder TurboWarp-Integrationstests.
 
 ## Geplante nächste Schritte
 
 - Reale Integrationstests im Browser für alle vier Hardwareversionen
-- Hardwareprüfung der neuen Blöcke, Zuordnung der integrierten Lautsprecher, zusätzliche Pins und Motoren
+- Hardwareprüfung der neuen Blöcke und der Lautsprecherzuordnung, zusätzliche Pins und Motoren
 - Beispielprojekte und ggf. eingebettete grafische LED-Matrix-Eingabe
 - Desktop-Unterstützung durch TurboWarp / Web Serial
 - Englische Lokalisierung, Klärung der Firmware-Lizenz
