@@ -1,6 +1,6 @@
 # Firmata protocol notes
 
-Observed with Mind+ 1.8.1 firmware and a separately tested browser client. This is a working subset, not a complete firmware specification. Hardware validation of the TurboWarp integration is pending.
+Observed with Mind+ 1.8.1 firmware and a separately tested browser client. This is a working subset, not a complete firmware specification. USB sensor reception in the TurboWarp web editor was confirmed by the user with Calliope mini 2 on version 0.1.0. New commands in version 0.2.0 are provisional until hardware testing.
 
 ## Transport
 
@@ -26,6 +26,29 @@ USB serial, 57600 baud, 8N1, no flow control. Numeric data in SysEx frames is re
 | RGB Calliope 3 | F0 0D 33 01 [4 little-endian 7-bit chunks per 24-bit RGB color, 3 colors] F7 |
 
 A row of the LED matrix is encoded with bit 4 for the leftmost LED and bit 0 for the rightmost LED. For the older Calliope, physical tests established the order of the three active color channels. The W component is left at zero.
+
+## Additional commands (0.2.0, hardware verification pending)
+
+| Function | Bytes (hex) |
+| --- | --- |
+| Capability reply | F0 6C [mode,resolution pairs, 7F per pin] F7 |
+| Analog mapping reply | F0 6A [analog channel per pin; 7F = none] F7 |
+| Set pin mode | F4 pin mode (00 input, 01 output, 02 analog, 03 PWM) |
+| Enable analog report | C0+channel 01 (00 disables) |
+| Analog value | E0+channel low7 high7 |
+| Enable digital report | D0+port 01 |
+| Digital port read/write | 90+port low7 high7 |
+| PWM write (pin 0–15) | E0+pin low7 high7 |
+| Tempo | F0 0D 09 03 low7 high7 F7 |
+| Note / tone frequency | F0 0D 09 01 pin low7 high7 beatCode F7 |
+| Radio enable/disable | F0 0D 10 00 state F7 (provisional: 01 on, 00 off) |
+| Radio channel | F0 0D 10 01 channel F7 |
+| Radio send | F0 0D 10 02 [UTF-8 bytes encoded as 7-bit pairs] F7 |
+| Radio receive | F0 0D 10 [7-bit pairs] F7 |
+
+Beat codes: 01 = 1 beat, 02 = 1/2, 04 = 1/4, 08 = 1/8, 10 = 1/16, 20 = 2, 40 = 4 (hex). The client approximates requested milliseconds by choosing a beat and BPM, then restores its configured tempo. A sound acknowledgment or bounded timeout completes a command. No speaker-specific internal pin is assumed.
+
+Pin modes and analog channels are derived from the capability and mapping responses. The initial scope is the exposed P0–P2/P3 connectors. The diagnostic captures show analog channels 1 and 2, but not 0 or 3, on Calliope mini 1/2. For digital output the client preserves the other output bits within the same port. Each serial session has independent pin-mode, output and sample caches.
 
 ## Sensor payload offsets (zero-based)
 
