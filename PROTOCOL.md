@@ -82,3 +82,7 @@ Unsigned value = low + 128 × high. A nonzero sign byte denotes a negative value
 - Standard Firmata: https://github.com/firmata/protocol
 - TurboWarp extension development: https://docs.turbowarp.org/development/extensions/introduction
 - DFRobot extensions: protocol observed in supplied local Mind+ 1.8.1 installation and related firmware. Redistribution status of the firmware not established.
+
+## Additional observations (0.2.2)
+
+Mind+ 2 device modules confirm mini 3 sensor payload offsets 44 (logo, 1 = touched) and 45–46 (sound level, unsigned 14-bit little-endian 7-bit encoding). Legacy Calliope still uses offset 37 for sound. micro:bit V2 integrated speaker is selected by the firmware sound command pin selector 100; it is deliberately opt-in because the firmware name does not distinguish V1 from V2. These changes have not yet been hardware-tested. Directional tilt blocks use existing acceleration reports and do not send new protocol commands.
