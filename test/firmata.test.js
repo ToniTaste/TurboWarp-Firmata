@@ -13,6 +13,7 @@ function sample(board, a=0, b=0, gesture=5){
   payload[0]=a;payload[1]=b;payload[5]=gesture;
   payload[6]=100;payload[11]=22;payload[14]=0;payload[15]=0;
   payload[19]=1;payload[20]=0;payload[21]=8;
+  if(board==="calliopemini3"){payload[44]=1;payload[45]=44;payload[46]=2;}
   return df(10,...payload);
 }
 function create(board){
@@ -82,6 +83,26 @@ async function run(board){
   assert(e.hasData());assert.equal(e.temperature(),22);assert.equal(e.brightness(),100);
   assert.equal(e.rotation({ANGLE:"roll"}),0);assert.equal(e.rotation({ANGLE:"pitch"}),0);
   assert.equal(e.acceleration({AXIS:"z"}),-1024);
+  assert.equal(e.tiltAngle({DIRECTION:"left"}),0);
+  assert.equal(e.isTilted({DIRECTION:"any"}),false);
+  if(board==="calliopemini3"){
+    assert.equal(e.soundLevel(),300);assert.equal(e.touchPressed({PIN:"Logo"}),true);
+    assert(e.getInfo().menus.touch.items.includes("Logo"));
+  }
+  const left=sample(board); // payload starts after F0, 0D, 0A
+  left[3+13]=1;left[3+14]=0;left[3+15]=4; // x=-512 mg
+  feed(left);await wait(20);
+  assert.equal(e.tiltAngle({DIRECTION:"left"}),27);
+  assert.equal(e.tiltAngle({DIRECTION:"right"}),-27);
+  assert.equal(e.isTilted({DIRECTION:"left"}),true);
+  assert.equal(e.isTilted({DIRECTION:"right"}),false);
+  assert.equal(e.isTilted({DIRECTION:"any"}),true);
+  feed(left);await wait(20);
+  assert.equal(hats.filter(h=>h[0]==="tonifirmata_whenTilted"&&h[1].DIRECTION==="left").length,1);
+  feed(sample(board));await wait(20);
+  assert.equal(e.isTilted({DIRECTION:"any"}),false);
+  feed(left);await wait(20);
+  assert.equal(hats.filter(h=>h[0]==="tonifirmata_whenTilted"&&h[1].DIRECTION==="left").length,2);
   feed(sample(board,1));await wait(20);
   feed(sample(board,1));await wait(20);
   assert.equal(hats.filter(h=>h[0]==="tonifirmata_whenButton"&&h[1].BUTTON==="A").length,1);
@@ -126,8 +147,14 @@ async function run(board){
   assert(writes.some(a=>a.join()===df(9,1,selectedPin,56,3,16).join()));
   await e.playNote({PIN:"auto",NOTE:440,BEAT:"0.0625"});
   assert.deepEqual(writes.at(-1),df(9,1,selectedPin,56,3,16));
+  if(board==="microbit"){
+    assert(e.getInfo().menus.tonePins.items.some(item=>item.value==="speakerV2"));
+    await e.playNote({PIN:"speakerV2",NOTE:440,BEAT:"0.0625"});
+    assert.deepEqual(writes.at(-1),df(9,1,100,56,3,16));
+  }
   await e.disconnect();assert(closed());assert.equal(e.isConnected(),false);
   assert.equal(e.acceleration({AXIS:"x"}),"");assert.equal(e.buttonPressed({BUTTON:"A"}),false);
+  assert.equal(e.isTilted({DIRECTION:"any"}),false);assert.equal(e.tiltAngle({DIRECTION:"left"}),"");
   console.log("PASS",board,"handshake, sensors, event edges, LEDs, pin modes, radio, tones, palette, disconnect");
 }
 (async()=>{for(const board of ["microbit","calliope","calliopemini3"])await run(board);})().catch(err=>{console.error(err);process.exitCode=1;});
