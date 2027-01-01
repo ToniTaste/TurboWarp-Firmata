@@ -4,7 +4,7 @@ Erweiterung für TurboWarp zur direkten Interaktion mit Calliope/Microbit.
 
 Experimentelle, eigenständige TurboWarp-Erweiterung zur bidirektionalen USB-Kommunikation mit micro:bit und Calliope mini. Ziel ist eine einheitliche Scratch-kompatible Programmierumgebung für den Informatikunterricht, unabhängig von Scratch Link und Bluetooth.
 
-**Status:** Prototyp 0.2.1. Die Version 0.1.0 wurde im TurboWarp-Webeditor mit Calliope mini 2 erfolgreich verbunden; Sensorwerte werden übertragen. Die Pin-, Funk- und Tonfunktionen wurden mit simulierten seriellen Schnittstellen geprüft. Beim Hardwaretest am Calliope mini 2 wurde die Tonausgabe am externen P1 bestätigt; die Version 0.2.1 bietet nun den integrierten Lautsprecher als Standardausgabe an. Beim mini 3 wurde die Sensorfreischaltung korrigiert. Diese beiden Korrekturen müssen am realen Gerät noch bestätigt werden.
+**Status:** Prototyp 0.2.2. Die USB-Verbindung und Tonausgabe wurden vom Nutzer mit Calliope mini 2, mini 3 und micro:bit V1 erprobt. Die neuen Neigungsblöcke, Korrekturen der mini-3-Sensorfelder und der explizite Lautsprecher für micro:bit V2 wurden mit simulierten seriellen Schnittstellen geprüft; Hardwaretests stehen noch aus.
 
 ## Schnellstart
 
@@ -26,7 +26,7 @@ Chrome/Edge müssen direkten Zugriff auf Web Serial erlauben. Die Desktop-Versio
 | Calliope mini 1/2 | `calliope` | Eine Farb-LED, RGBW-Byte-Reihenfolge |
 | Calliope mini 3 | `calliopemini3` | Drei einzeln steuerbare RGB-LEDs |
 
-## Blöcke in Version 0.2.1
+## Blöcke in Version 0.2.2
 
 - Verbindung: USB verbinden/trennen, Verbindungsstatus, Controllername, verbunden?, Sensorwerte verfügbar?
 - Ereignisse: Taste A/B/A+B gedrückt, Geste erkannt, Touch berührt.
@@ -37,6 +37,8 @@ Chrome/Edge müssen direkten Zugriff auf Web Serial erlauben. Die Desktop-Versio
 - Ton: Frequenz in Hz, Dauer in ms (angenähert über Tempo und Schlaglänge), Notenauswahl C3–H5, Schlaglängen und Tempo. Standardausgabe beim Calliope mini 1/2 und 3: integrierter Lautsprecher (firmwareabhängige Auswahl). Alternativ kann ein PWM-fähiger äußerer Pin gewählt werden. Bereits gespeicherte Pin-Auswahlen bleiben unverändert. Beim micro:bit ist derzeit P0 die Standardausgabe; ein geeigneter externer Schallwandler ist insbesondere beim V1 erforderlich.
 - Funk: ein-/ausschalten, Kanal 0–83, Text senden (höchstens 19 UTF-8-Bytes), Ereignis beim Empfang und letzte empfangene Nachricht. Die Grenzen sind konservative Vorgaben für die Erprobung; die tatsächliche Firmware-Unterstützung muss noch geprüft werden. Zwei Geräte müssen auf demselben Kanal funken.
 - Geräteabhängige Auswahl: Nach der Firmware-Erkennung werden die Pin-Menüs angepasst; nicht verfügbare Farb-LED-Blöcke und Magnetfeld-Reporter des micro:bit werden ausgeblendet. Die bisherigen Block-IDs bleiben erhalten. Die Firmware-Kennung unterscheidet micro:bit V1/V2 nicht, deshalb bleiben Logo und Lautstärke vorläufig im Menü.
+- Scratch-orientierte Neigungsblöcke: Ereignis, Wahrheitswert und Winkel nach links/rechts/vorn/hinten. Die Zustandsabfrage und das Ereignis verwenden 15° als Schwelle; ein Ereignis wird nur beim Überschreiten ausgelöst. „beliebig“ erfasst eine der vier Richtungen. Die Winkel (-90° bis +90°) werden aus der jeweiligen Beschleunigungskomponente relativ zum Gesamtbetrag berechnet. Die Vorzeichen entsprechen der gewählten Achsenkonvention und müssen am Gerät bestätigt werden.
+- micro:bit V2: Tonauswahl „Lautsprecher (nur V2)“; P0 bleibt für ältere Geräte Standard. Calliope mini 3: Logo-Touch und korrigierter Lautstärkewert (Firmwarefelder 44–46).
 - Roll/Pitch werden aus der Beschleunigung berechnet; bei starken Bewegungen oder freiem Fall sind daraus abgeleitete Neigungen unzuverlässig.
 
 Beispiel für ein Fangspiel: innerhalb einer Endlosschleife die x-Position der Spielfigur proportional zur Beschleunigung x ändern oder bei der Geste „nach links neigen“/„nach rechts neigen“ reagieren. Vor der Abfrage prüfen, ob Sensorwerte verfügbar sind. Der Block „Wenn Taste A gedrückt“ reagiert auf die steigende Flanke, nicht auf jedes empfangene Paket.
@@ -67,3 +69,7 @@ Der Test simuliert die seriellen Schnittstellen, Firmware-Erkennung, fragmentier
 Implementierung des Clients anhand des öffentlich dokumentierten StandardFirmata-Protokolls und der beobachteten DFRobot-Erweiterungen aus Mind+ 1.8.1. Keine Mind+-JavaScript-Dateien oder Firmware-Binärdateien werden verbreitet. TurboWarp ist ein unabhängiges Open-Source-Projekt; diese Erweiterung ist derzeit weder offiziell noch Teil der Extension Gallery.
 
 Die Lizenz für diesen Projektcode soll vor einer Veröffentlichung in der Extension Gallery festgelegt werden (Vorschlag: MPL-2.0).
+
+## Bezug zu Scratch
+
+Die [offizielle micro:bit-Erweiterung](https://github.com/scratchfoundation/scratch-editor/blob/develop/packages/scratch-vm/src/extensions/scratch3_microbit/index.js) verwendet Scratch Link und Bluetooth; sie bietet unter anderem Richtung, Neigungswinkel und eine 15°-Schwelle. Die drei entsprechenden Funktionen in dieser Erweiterung sind unabhängig für USB/Firmata implementiert. Die Winkelberechnung ist nicht identisch mit der Scratch-Firmware; auch vorhandene Scratch-Projekte werden nicht automatisch konvertiert. Als weitere mögliche Referenz dient [Microbit More](https://github.com/microbit-more/mbit-more-v2) (MIT-Lizenz).
