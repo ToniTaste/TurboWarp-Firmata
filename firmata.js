@@ -1,7 +1,7 @@
 // Name: Mikrocontroller / Firmata
 // ID: tonifirmata
 // Description: Connect micro:bit and Calliope mini to TurboWarp via USB.
-// Version: 0.2.1
+// Version: 0.2.2
 // Standalone, independently implemented client for the observed Firmata protocol.
 (function (Scratch) {
   "use strict";
@@ -17,6 +17,8 @@
     {text:"Display oben", value:"5"}, {text:"Display unten", value:"6"},
     {text:"freier Fall", value:"7"}, {text:"3g", value:"8"}, {text:"6g", value:"9"},
     {text:"8g", value:"10"}, {text:"schütteln", value:"11"}];
+  const tiltDirections = [{text:"links",value:"left"},{text:"rechts",value:"right"},{text:"vorn",value:"front"},{text:"hinten",value:"back"}];
+  const tiltThreshold = 15;
   const frame = (...d) => [0xf0, ...d, 0xf7];
   const command = (...d) => frame(0x0d, ...d);
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -35,6 +37,21 @@
     if (z > 0) pitch = (y < 0 ? -180 : 180) - pitch;
     return {pitch:Math.round(pitch),roll:h < 1 ? null : Math.round(Math.atan2(x,-z)*180/Math.PI)};
   }
+  // Directional inclination, distinct from full-range roll/pitch. The
+  // accelerometer estimates gravity only when motion is sufficiently slow.
+  function directionalTilt(values, direction) {
+    if (!values) return null;
+    const {x,y,z} = values;
+    const strength = Math.hypot(x,y,z);
+    if (strength < 50) return null;
+    const component = {left:-x,right:x,front:-y,back:y}[direction];
+    return Number.isFinite(component) ? (Math.round(Math.asin(component/strength)*180/Math.PI)||0) : null;
+  }
+  function tilted(values, direction) {
+    if (direction === "any") return tiltDirections.some(d=>tilted(values,d.value));
+    const angle = directionalTilt(values,direction);
+    return angle !== null && angle >= tiltThreshold;
+  }
   function decodeSensors(a, board) {
     if (a.length < 22) return null;
     const values = {
@@ -51,7 +68,8 @@
     } else {
       values.P3 = a.length > 27 ? Boolean(a[27]) : null;
       values.mx = signed14(a,28); values.my = signed14(a,31); values.mz = signed14(a,34);
-      values.sound = a[37] ?? null;
+      values.sound = board === "calliopemini3" ? uint14(a,45) : (a[37] ?? null);
+      if (board === "calliopemini3") values.logo = a.length > 44 ? a[44] === 1 : null;
       if ([values.mx,values.my,values.mz].every(Number.isFinite)) {
         values.mstrength = Math.round(Math.hypot(values.mx,values.my,values.mz));
       }
@@ -119,11 +137,14 @@
           "---",
           event("whenButton","Wenn Taste [BUTTON] gedrückt",{BUTTON:arg("eventButtons","A")}),
           event("whenGesture","Wenn Geste [GESTURE] erkannt",{GESTURE:arg("eventGestures","11")}),
+          event("whenTilted","Wenn nach [DIRECTION] geneigt",{DIRECTION:arg("eventTiltDirections","left")}),
           event("whenTouch","Wenn [PIN] berührt",{PIN:arg("eventTouch","P0")}),
           boolean("buttonPressed","Taste [BUTTON] gedrückt?",{BUTTON:arg("buttons","A")}),
           boolean("gestureDetected","Geste [GESTURE] erkannt?",{GESTURE:arg("gestures","11")}),
           boolean("touchPressed","[PIN] berührt?",{PIN:arg("touch","P0")}),
-          reporter("acceleration","Beschleunigung [AXIS]",{AXIS:arg("axes","x")}),
+          boolean("isTilted","Nach [DIRECTION] geneigt?",{DIRECTION:arg("tiltAny","left")}),
+          reporter("tiltAngle","Neigungswinkel nach [DIRECTION] (°)",{DIRECTION:arg("tiltDirections","left")}),
+          reporter("acceleration","Beschleunigung [AXIS] (mg)",{AXIS:arg("axes","x")}),
           reporter("rotation","Neigung [ANGLE] (°)",{ANGLE:arg("angles","roll")}),
           reporter("brightness","Helligkeit"),
           reporter("temperature","Temperatur (°C)"),
@@ -161,6 +182,8 @@
           eventButtons:menu(["A","B","A+B"],false),buttons:menu(["A","B","A+B"]),
           eventGestures:menu(gestures,false),gestures:menu(gestures),
           eventTouch:menu(this._touchMenu(),false),touch:menu(this._touchMenu()),
+          tiltDirections:menu(tiltDirections),tiltAny:menu([...tiltDirections,{text:"beliebig",value:"any"}]),
+          eventTiltDirections:menu([...tiltDirections,{text:"beliebig",value:"any"}],false),
           axes:menu(["x","y","z",{text:"gesamt",value:"strength"}]),
           angles:menu([{text:"Roll",value:"roll"},{text:"Pitch",value:"pitch"}]),
           onoff:menu([{text:"ein",value:"1"},{text:"aus",value:"0"}]),
@@ -176,7 +199,7 @@
       }
       return info;
     }
-    _touchMenu(){return this.board==="microbit"?["P0","P1","P2","Logo"]:this.board?["P0","P1","P2","P3"]:["P0","P1","P2","P3","Logo"];}
+    _touchMenu(){return this.board==="microbit"?["P0","P1","P2","Logo"]:this.board==="calliope"?["P0","P1","P2","P3"]:["P0","P1","P2","P3","Logo"];}
     _refresh(){try{const manager=Scratch.vm.extensionManager;const result=manager?.refreshBlocks?.(ID);result?.catch?.(()=>{});}catch{}}
     _pinMenu(mode){
       const pins=this.board==="microbit"?[0,1,2]:this.board==="calliope"?[0,1,2,3]:[0,1,2,3];
@@ -186,7 +209,7 @@
     }
     _toneMenu(){
       const pins=this._pinMenu(3);
-      if(this.board==="microbit")return [{text:"P0 (Standard)",value:"auto"},...pins];
+      if(this.board==="microbit")return [{text:"P0 (Standard)",value:"auto"},{text:"Lautsprecher (nur V2)",value:"speakerV2"},...pins];
       return [{text:this.board?"Lautsprecher":"Lautsprecher / P0",value:"auto"},...pins];
     }
     _soundPin(s,label){
@@ -196,6 +219,7 @@
         if(this.board==="calliopemini3")return 100;
         return this._pin(s,"P0",3);
       }
+      if(label==="speakerV2")return this.board==="microbit"?100:-1;
       return this._pin(s,label,3);
     }
     _active(s) { return this.session===s && !s.closing; }
@@ -319,6 +343,9 @@
       for(const [pin,key] of [["P0","P0"],["P1","P1"],["P2","P2"],["P3","P3"],["Logo","logo"]]){
         if(next[key]&&!old[key])runtime.startHats(ID+"_whenTouch",{PIN:pin});
       }
+      for(const direction of [...tiltDirections.map(d=>d.value),"any"]){
+        if(tilted(next,direction)&&!tilted(old,direction))runtime.startHats(ID+"_whenTilted",{DIRECTION:direction});
+      }
       if(next.gesture!==old.gesture&&gestures.some(g=>g.value===String(next.gesture))){
         runtime.startHats(ID+"_whenGesture",{GESTURE:String(next.gesture)});
       }
@@ -347,6 +374,8 @@
     buttonPressed({BUTTON}){return Boolean(this._value(BUTTON==="A+B"?"AB":BUTTON));}
     touchPressed({PIN}){return Boolean(this._value(PIN==="Logo"?"logo":PIN));}
     gestureDetected({GESTURE}){return this.hasData()&&String(this.values.gesture)===text(GESTURE);}
+    isTilted({DIRECTION}){return this.hasData()&&tilted(this.values,text(DIRECTION));}
+    tiltAngle({DIRECTION}){return this.hasData()?(directionalTilt(this.values,text(DIRECTION))??""):"";}
     acceleration({AXIS}){return this._value(AXIS);}
     rotation({ANGLE}){return this._value(ANGLE);}
     brightness(){const v=this._value("light");return v===16383?"":v;}
